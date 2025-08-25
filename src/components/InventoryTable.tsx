@@ -4,7 +4,6 @@ import React, { useState, useEffect } from "react";
 import { Inventory, Category, Product, Location, User } from "@/types";
 import {
   Edit,
-  Plus,
   AlertTriangle,
   Package,
   Download,
@@ -100,6 +99,12 @@ export default function InventoryTable({
     setExpandedGroups(new Set());
     setAllExpanded(false);
   }, [selectedLocation]);
+
+  // editValues 변경 시 부모 컴포넌트에 unsaved changes 상태 알림
+  useEffect(() => {
+    const hasChanges = Object.keys(editValues).length > 0;
+    onUnsavedChanges?.(hasChanges);
+  }, [editValues, onUnsavedChanges]);
 
   // 사용자가 해당 위치를 수정할 수 있는지 확인
   const canEditLocation = (locationId: string) => {
@@ -385,10 +390,6 @@ export default function InventoryTable({
     setIsModalOpen(true);
   };
 
-  const handleAddInventory = () => {
-    setSelectedInventory(null);
-    setIsModalOpen(true);
-  };
 
   const handleModalClose = () => {
     setIsModalOpen(false);
@@ -410,7 +411,6 @@ export default function InventoryTable({
         setInternalEditMode(false);
       }
       setEditValues({});
-      onUnsavedChanges?.(false);
     } else {
       if (onEditModeChange) {
         onEditModeChange(true);
@@ -467,16 +467,10 @@ export default function InventoryTable({
   const handleStockChange = (itemId: string, value: string) => {
     const numValue = value === "" ? "" : parseInt(value) || 0;
     setEditValues((prev) => {
-      const newValues = {
+      return {
         ...prev,
         [itemId]: numValue,
       };
-
-      // 변경사항이 있는지 확인
-      const hasChanges = Object.keys(newValues).length > 0;
-      onUnsavedChanges?.(hasChanges);
-
-      return newValues;
     });
   };
 
@@ -550,7 +544,6 @@ export default function InventoryTable({
         setInternalEditMode(false);
       }
       setEditValues({});
-      onUnsavedChanges?.(false);
       onInventoryUpdate();
     } catch (error) {
       console.error("Bulk update error:", error);
@@ -728,14 +721,16 @@ export default function InventoryTable({
                 >
                   최종수정자
                 </th>
-                <th
-                  className={`px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider ${
-                    showImagesLocal ? "" : "w-20"
-                  }`}
-                  style={showImagesLocal ? { width: "90px" } : undefined}
-                >
-                  작업
-                </th>
+                {user.role !== 'general' && (
+                  <th
+                    className={`px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider ${
+                      showImagesLocal ? "" : "w-20"
+                    }`}
+                    style={showImagesLocal ? { width: "90px" } : undefined}
+                  >
+                    작업
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="bg-white">
@@ -908,30 +903,32 @@ export default function InventoryTable({
                         <td className="px-4 py-3 text-sm text-gray-500">
                           {firstBatch?.last_modified_by_user?.username || "-"}
                         </td>
-                        <td className="px-4 py-3 text-right">
-                          {hasMultipleBatches ? (
-                            /* 다중 배치 그룹의 메인 row는 작업 버튼 없음 */
-                            <></>
-                          ) : (
-                            /* 단일 배치 제품은 작업 버튼 표시 (삭제 버튼 제외) */
-                            <div className="flex items-center justify-end gap-2">
-                              {!isAllSelected &&
-                                canEditLocation(group.location_id) && (
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleEditInventory(firstBatch);
-                                    }}
-                                    className="text-primary-600 hover:text-primary-900"
-                                    title="재고 이동"
-                                    disabled={isEditMode}
-                                  >
-                                    <Edit className="w-4 h-4" />
-                                  </button>
-                                )}
-                            </div>
-                          )}
-                        </td>
+                        {user.role !== 'general' && (
+                          <td className="px-4 py-3 text-right">
+                            {hasMultipleBatches ? (
+                              /* 다중 배치 그룹의 메인 row는 작업 버튼 없음 */
+                              <></>
+                            ) : (
+                              /* 단일 배치 제품은 작업 버튼 표시 (삭제 버튼 제외) */
+                              <div className="flex items-center justify-end gap-2">
+                                {!isAllSelected &&
+                                  canEditLocation(group.location_id) && (
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleEditInventory(firstBatch);
+                                      }}
+                                      className="text-primary-600 hover:text-primary-900"
+                                      title="재고 이동"
+                                      disabled={isEditMode}
+                                    >
+                                      <Edit className="w-4 h-4" />
+                                    </button>
+                                  )}
+                              </div>
+                            )}
+                          </td>
+                        )}
                       </tr>
 
                       {/* 배치별 상세 정보 */}
@@ -1229,14 +1226,16 @@ export default function InventoryTable({
                   >
                     최종수정자
                   </th>
-                  <th
-                    className={`px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider ${
-                      showImagesLocal ? "" : "w-20"
-                    }`}
-                    style={showImagesLocal ? { width: "90px" } : undefined}
-                  >
-                    작업
-                  </th>
+                  {user.role !== 'general' && (
+                    <th
+                      className={`px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider ${
+                        showImagesLocal ? "" : "w-20"
+                      }`}
+                      style={showImagesLocal ? { width: "90px" } : undefined}
+                    >
+                      작업
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody className="bg-white">
@@ -1420,30 +1419,32 @@ export default function InventoryTable({
                           <td className="px-4 py-3 text-sm text-gray-500">
                             {firstBatch?.last_modified_by_user?.username || "-"}
                           </td>
-                          <td className="px-4 py-3 text-right">
-                            {hasMultipleBatches ? (
-                              /* 다중 배치 그룹의 메인 row는 작업 버튼 없음 */
-                              <></>
-                            ) : (
-                              /* 단일 배치 제품은 작업 버튼 표시 */
-                              <div className="flex items-center justify-end gap-2">
-                                {!isAllSelected &&
-                                  canEditLocation(group.location_id) && (
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleEditInventory(firstBatch);
-                                      }}
-                                      className="text-primary-600 hover:text-primary-900"
-                                      title="재고 이동"
-                                      disabled={isEditMode}
-                                    >
-                                      <Edit className="w-4 h-4" />
-                                    </button>
-                                  )}
-                              </div>
-                            )}
-                          </td>
+                          {user.role !== 'general' && (
+                            <td className="px-4 py-3 text-right">
+                              {hasMultipleBatches ? (
+                                /* 다중 배치 그룹의 메인 row는 작업 버튼 없음 */
+                                <></>
+                              ) : (
+                                /* 단일 배치 제품은 작업 버튼 표시 */
+                                <div className="flex items-center justify-end gap-2">
+                                  {!isAllSelected &&
+                                    canEditLocation(group.location_id) && (
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleEditInventory(firstBatch);
+                                        }}
+                                        className="text-primary-600 hover:text-primary-900"
+                                        title="재고 이동"
+                                        disabled={isEditMode}
+                                      >
+                                        <Edit className="w-4 h-4" />
+                                      </button>
+                                    )}
+                                </div>
+                              )}
+                            </td>
+                          )}
                         </tr>
 
                         {/* 배치별 상세 정보 */}

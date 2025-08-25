@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react'
 import { InventoryMovement, Product, Location, Category, Inventory } from '@/types'
-import { ChevronLeft, ChevronRight, Calendar, ArrowUp, ArrowDown, Layout, Grid3X3, Package } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Calendar, ArrowUp, ArrowDown, Layout, Grid3X3, Package, CheckCircle, AlertCircle, X } from 'lucide-react'
 
 interface MonthlyViewProps {
   selectedLocation: string
@@ -25,21 +25,82 @@ interface ProductDailyData {
   dailyData: Record<string, DailyMovementData>
 }
 
+// 메모화된 출고량 입력 컴포넌트
+interface OutboundInputProps {
+  productName: string
+  dateStr: string
+  currentValue: number
+  maxValue: number
+  finalStock: number
+  onChange: (productName: string, dateStr: string, value: string) => void
+  onKeyDown: (e: React.KeyboardEvent, productName: string, dateStr: string) => void
+}
+
+const OutboundInput = memo(({ productName, dateStr, currentValue, maxValue, finalStock, onChange, onKeyDown }: OutboundInputProps) => {
+  const displayValue = currentValue === 0 ? '' : currentValue.toString()
+  const inputId = `input-${productName}-${dateStr}`
+  
+  return (
+    <div className="flex items-center justify-center h-full">
+      <input
+        id={inputId}
+        type="number"
+        min="0"
+        max={maxValue}
+        value={displayValue}
+        onChange={(e) => onChange(productName, dateStr, e.target.value)}
+        onKeyDown={(e) => onKeyDown(e, productName, dateStr)}
+        onBlur={(e) => {
+          // 포커스를 잃을 때 빈 값을 0으로 설정
+          if (e.target.value === '') {
+            onChange(productName, dateStr, '0')
+          }
+        }}
+        className="w-12 px-1 py-1 text-sm text-center border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500"
+        placeholder="0"
+      />
+    </div>
+  )
+}, (prevProps, nextProps) => {
+  // 커스텀 props 비교 함수로 불필요한 재렌더링 방지
+  return (
+    prevProps.productName === nextProps.productName &&
+    prevProps.dateStr === nextProps.dateStr &&
+    prevProps.currentValue === nextProps.currentValue &&
+    prevProps.maxValue === nextProps.maxValue &&
+    prevProps.finalStock === nextProps.finalStock &&
+    prevProps.onChange === nextProps.onChange &&
+    prevProps.onKeyDown === nextProps.onKeyDown
+  )
+})
+
 export default function MonthlyView({ selectedLocation, products, locations, categories, inventory }: MonthlyViewProps) {
   const [currentDate, setCurrentDate] = useState(new Date())
   const [productDailyData, setProductDailyData] = useState<ProductDailyData[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [monthDates, setMonthDates] = useState<string[]>([])
-  const [viewMode, setViewMode] = useState<'single' | 'category-separated'>('category-separated')
-  const [sortBy, setSortBy] = useState<'name' | 'stock'>('name')
+  const [viewMode, setViewMode] = useState<'single' | 'category-separated'>('single')
+  const [sortBy, setSortBy] = useState<'name' | 'stock' | 'category'>('category')
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc')
   const [categorySortStates, setCategorySortStates] = useState<Record<string, {
     sortBy: 'name' | 'stock'
     sortOrder: 'asc' | 'desc'
   }>>({})
   const [showDatePicker, setShowDatePicker] = useState(false)
+  const [isEditMode, setIsEditMode] = useState(false)
+  const [editedValues, setEditedValues] = useState<Record<string, Record<string, number>>>({})
+  const [notification, setNotification] = useState<{
+    show: boolean
+    type: 'success' | 'error'
+    message: string
+  }>({ show: false, type: 'success', message: '' })
   const singleTableRef = useRef<HTMLDivElement>(null)
   const categoryTablesRef = useRef<Record<string, HTMLDivElement>>({})
+
+  // 알림 표시 함수
+  const showNotification = (type: 'success' | 'error', message: string) => {
+    setNotification({ show: true, type, message })
+  }
 
   // 현재 날짜로 스크롤 함수
   const scrollToCurrentDate = () => {
@@ -50,17 +111,19 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
     const todayIndex = monthDates.findIndex(date => date === todayStr)
     
     if (todayIndex !== -1) {
+      // 통합 테이블 스크롤
       const scrollContainer = singleTableRef.current
       if (scrollContainer) {
-        // 오늘 날짜 열까지 스크롤 (고정된 제품명, 현재고 컬럼 너비 + 날짜 컬럼들)
-        const scrollPosition = 360 + (todayIndex * 80) // 제품명(240px) + 현재고(120px) = 360px + 날짜컬럼들(80px each)
+        // 오늘 날짜 열까지 스크롤 (고정된 카테고리, 제품명, 현재고 컬럼 너비 + 날짜 컬럼들)
+        const scrollPosition = 480 + (todayIndex * 80) // 카테고리(120px) + 제품명(240px) + 현재고(120px) = 480px + 날짜컬럼들(80px each)
         scrollContainer.scrollLeft = scrollPosition
       }
       
-      // 카테고리 테이블들도 같이 스크롤
-      Object.values(categoryTablesRef.current).forEach(container => {
+      // 카테고리별 테이블들도 모두 스크롤
+      Object.values(categoryTablesRef.current).forEach((container, index) => {
         if (container) {
-          const scrollPosition = 360 + (todayIndex * 80)
+          const scrollPosition = 360 + (todayIndex * 80) // 카테고리별 테이블: 제품명(240px) + 현재고(120px) = 360px + 날짜컬럼들(80px each)
+          console.log(`카테고리 테이블 ${index} 스크롤 위치:`, scrollPosition)
           container.scrollLeft = scrollPosition
         }
       })
@@ -78,6 +141,69 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
       setTimeout(scrollToCurrentDate, 100)
     }
   }, [isLoading, monthDates])
+
+  // viewMode 변경 시에도 스크롤 적용
+  useEffect(() => {
+    if (!isLoading && monthDates.length > 0) {
+      // DOM 업데이트 후 스크롤
+      setTimeout(scrollToCurrentDate, 200)
+    }
+  }, [viewMode])
+
+  // 최신 재고 데이터를 가져와서 현재고 업데이트하는 함수
+  const refreshInventoryData = async () => {
+    try {
+      const inventoryParams = new URLSearchParams()
+      if (selectedLocation !== 'all') {
+        inventoryParams.append('location_id', selectedLocation)
+      }
+      
+      const inventoryResponse = await fetch(`/api/inventory?${inventoryParams}`)
+      if (!inventoryResponse.ok) {
+        throw new Error('Failed to load inventory data')
+      }
+      
+      const inventoryData = await inventoryResponse.json()
+      console.log('API 응답 전체:', inventoryData)
+      
+      // API 응답 구조: { success: true, data: { inventory: [...] } }
+      const currentInventory = inventoryData.data?.inventory || []
+      console.log('추출된 inventory:', currentInventory)
+      
+      if (!Array.isArray(currentInventory)) {
+        console.error('Inventory data is not an array:', currentInventory)
+        return
+      }
+      
+      // 기존 productDailyData의 현재고만 업데이트
+      setProductDailyData(prevData => 
+        prevData.map(productData => {
+          let updatedStock = 0
+          if (selectedLocation === 'all') {
+            const productInventory = currentInventory.filter(item => item.product_id === productData.product.name)
+            updatedStock = productInventory.reduce((sum, item) => sum + item.current_stock, 0)
+          } else {
+            const productInventory = currentInventory.filter(item => 
+              item.product_id === productData.product.name && item.location_id === selectedLocation
+            )
+            updatedStock = productInventory.reduce((sum, item) => sum + item.current_stock, 0)
+          }
+          
+          console.log(`제품 ${productData.product.name} 현재고 업데이트: ${productData.product.currentStock} → ${updatedStock}`)
+          
+          return {
+            ...productData,
+            product: {
+              ...productData.product,
+              currentStock: updatedStock
+            }
+          }
+        })
+      )
+    } catch (error) {
+      console.error('Error refreshing inventory data:', error)
+    }
+  }
 
   const loadMonthlyData = async () => {
     try {
@@ -128,8 +254,22 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
       
       const { movements } = await response.json()
 
+      // 최신 재고 데이터도 가져오기
+      const inventoryParams = new URLSearchParams()
+      if (selectedLocation !== 'all') {
+        inventoryParams.append('location_id', selectedLocation)
+      }
+      
+      const inventoryResponse = await fetch(`/api/inventory?${inventoryParams}`)
+      if (!inventoryResponse.ok) {
+        throw new Error('Failed to load inventory data')
+      }
+      
+      const inventoryData = await inventoryResponse.json()
+      const currentInventory = inventoryData.data?.inventory || []
+
       // 디버그: inventory 구조 확인
-      console.log('Inventory 데이터:', inventory)
+      console.log('최신 Inventory 데이터:', currentInventory)
       console.log('선택된 위치:', selectedLocation)
       console.log('제품 목록:', products)
 
@@ -138,10 +278,10 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
       
       // 선택된 위치에 재고가 있는 제품만 필터링
       let filteredProducts = products
-      if (selectedLocation !== 'all' && inventory && Array.isArray(inventory)) {
-        console.log('첫 번째 inventory 아이템:', inventory[0])
+      if (selectedLocation !== 'all' && currentInventory && Array.isArray(currentInventory)) {
+        console.log('첫 번째 inventory 아이템:', currentInventory[0])
         const productsInLocation = new Set(
-          inventory
+          currentInventory
             .filter(item => item.location_id === selectedLocation)
             .map(item => item.product_id)
         )
@@ -154,19 +294,19 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
       filteredProducts.forEach(product => {
         const dailyData: Record<string, DailyMovementData> = {}
         
-        // 제품의 현재 재고 계산 (선택된 위치 또는 전체)
+        // 제품의 현재 재고 계산 (선택된 위치 또는 전체) - 최신 데이터 사용
         let currentStock = 0
-        if (inventory && Array.isArray(inventory)) {
+        if (currentInventory && Array.isArray(currentInventory)) {
           if (selectedLocation === 'all') {
-            const productInventory = inventory.filter(item => item.product_id === product.name)
+            const productInventory = currentInventory.filter(item => item.product_id === product.name)
             currentStock = productInventory.reduce((sum, item) => sum + item.current_stock, 0)
           } else {
-            const productInventory = inventory.filter(item => item.product_id === product.name && item.location_id === selectedLocation)
+            const productInventory = currentInventory.filter(item => item.product_id === product.name && item.location_id === selectedLocation)
             currentStock = productInventory.reduce((sum, item) => sum + item.current_stock, 0)
           }
           
-          console.log(`제품 ${product.name}, 위치 ${selectedLocation}, 현재고: ${currentStock}`, {
-            productInventory: inventory.filter(item => 
+          console.log(`제품 ${product.name}, 위치 ${selectedLocation}, 최신 현재고: ${currentStock}`, {
+            productInventory: currentInventory.filter(item => 
               selectedLocation === 'all' 
                 ? item.product_id === product.name 
                 : item.product_id === product.name && item.location_id === selectedLocation
@@ -205,7 +345,7 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
           if (movement.movement_type === 'in') {
             dayData.inQuantity += movement.quantity
           } else if (movement.movement_type === 'out') {
-            dayData.outQuantity += Math.abs(movement.quantity)
+            dayData.outQuantity += movement.quantity
           }
         }
       })
@@ -223,10 +363,11 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
             // 가장 최신 날짜는 현재고
             dayData.finalStock = runningStock || 0
           } else {
-            // 이전 날짜의 최종 재고 = 다음 날 최종 재고 - 다음 날 입고 + 다음 날 출고
+            // 이전 날짜의 최종 재고 = 다음 날 최종 재고 + 다음 날 출고량 - 다음 날 입고량
+            // (역산: 어제 재고 = 오늘 재고 + 오늘 출고한 양 - 오늘 입고한 양)
             const nextDate = sortedDates[index - 1]
             const nextDayData = productData.dailyData[nextDate]
-            dayData.finalStock = nextDayData.finalStock - nextDayData.inQuantity + nextDayData.outQuantity
+            dayData.finalStock = nextDayData.finalStock + nextDayData.outQuantity - nextDayData.inQuantity
           }
           
           runningStock = dayData.finalStock
@@ -252,7 +393,7 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
     setCurrentDate(newDate)
   }
 
-  const handleSort = (column: 'name' | 'stock') => {
+  const handleSort = (column: 'name' | 'stock' | 'category') => {
     if (sortBy === column) {
       setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')
     } else {
@@ -283,15 +424,37 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
     }
   }
 
-  const sortedProductData = [...productDailyData].sort((a, b) => {
-    let compareValue = 0
-    if (sortBy === 'name') {
-      compareValue = a.product.name.localeCompare(b.product.name)
-    } else if (sortBy === 'stock') {
-      compareValue = (a.product.currentStock || 0) - (b.product.currentStock || 0)
-    }
-    return sortOrder === 'desc' ? -compareValue : compareValue
-  })
+  // sortedProductData를 useMemo로 메모이제이션하여 성능 최적화
+  const sortedProductData = useMemo(() => {
+    return [...productDailyData].sort((a, b) => {
+      let compareValue = 0
+      if (sortBy === 'name') {
+        compareValue = a.product.name.localeCompare(b.product.name)
+      } else if (sortBy === 'stock') {
+        compareValue = (a.product.currentStock || 0) - (b.product.currentStock || 0)
+      } else if (sortBy === 'category') {
+        // 카테고리 순서 고정: 정제품, 샘플, 사셰, 테스터
+        const categoryOrder = ['정제품', '샘플', '사셰', '테스터']
+        const aCat = a.product.category?.name || '알 수 없음'
+        const bCat = b.product.category?.name || '알 수 없음'
+        
+        const aIndex = categoryOrder.indexOf(aCat)
+        const bIndex = categoryOrder.indexOf(bCat)
+        
+        // 알려진 카테고리면 순서대로, 모르는 카테고리면 맨 뒤로
+        if (aIndex !== -1 && bIndex !== -1) {
+          compareValue = aIndex - bIndex
+        } else if (aIndex !== -1) {
+          compareValue = -1
+        } else if (bIndex !== -1) {
+          compareValue = 1
+        } else {
+          compareValue = aCat.localeCompare(bCat)
+        }
+      }
+      return sortOrder === 'desc' ? -compareValue : compareValue
+    })
+  }, [productDailyData, sortBy, sortOrder])
 
   const handleDateSelect = (year: number, month: number) => {
     const newDate = new Date(year, month - 1, 1)
@@ -299,7 +462,180 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
     setShowDatePicker(false)
   }
 
-  const formatDateHeader = (dateStr: string) => {
+  // 일괄수정 모드 토글
+  const toggleEditMode = () => {
+    if (isEditMode) {
+      // 취소 시 편집된 값 초기화
+      setEditedValues({})
+    } else {
+      // 편집 모드 시작 시 현재 출고량을 기본값으로 설정
+      const initialValues: Record<string, Record<string, number>> = {}
+      productDailyData.forEach(productData => {
+        const productKey = productData.product.name
+        initialValues[productKey] = {}
+        monthDates.forEach(dateStr => {
+          const dayData = productData.dailyData[dateStr]
+          initialValues[productKey][dateStr] = dayData.outQuantity || 0 // 현재 출고량을 초기값으로
+        })
+      })
+      setEditedValues(initialValues)
+    }
+    setIsEditMode(!isEditMode)
+  }
+
+  // 제품의 현재고를 계산하는 함수 (편집된 값 반영)
+  const getAdjustedCurrentStock = useCallback((productData: ProductDailyData) => {
+    if (!isEditMode || !editedValues || Object.keys(editedValues).length === 0) {
+      return productData.product.currentStock || 0
+    }
+
+    const productName = productData.product.name
+    const editedProductValues = editedValues[productName]
+    
+    // 편집된 값이 없으면 원래 현재고 반환
+    if (!editedProductValues) {
+      return productData.product.currentStock || 0
+    }
+    
+    // 원래 출고량 총합
+    const originalTotal = monthDates.reduce((sum, date) => {
+      return sum + (productData.dailyData[date]?.outQuantity || 0)
+    }, 0)
+    
+    // 편집된 출고량 총합
+    const editedTotal = Object.entries(editedProductValues).reduce((sum, [, qty]) => {
+      return sum + (qty || 0)
+    }, 0)
+    
+    // 차이량만큼 현재고에서 차감
+    const stockDifference = editedTotal - originalTotal
+    return Math.max(0, (productData.product.currentStock || 0) - stockDifference)
+  }, [isEditMode, editedValues, monthDates])
+
+  // 출고량 입력 핸들러 - 최적화된 업데이트
+  const handleOutboundQuantityChange = useCallback((productName: string, dateStr: string, value: string) => {
+    const numValue = value === '' ? 0 : (parseInt(value) || 0)
+    
+    setEditedValues(prev => {
+      const currentValue = prev[productName]?.[dateStr] || 0
+      if (currentValue === numValue) {
+        return prev
+      }
+      
+      return {
+        ...prev,
+        [productName]: {
+          ...prev[productName],
+          [dateStr]: numValue
+        }
+      }
+    })
+  }, [])
+
+  // Tab 키로 같은 컬럼의 다음 행으로 이동하는 핸들러 - sortedProductData를 의존성에 추가
+  const handleKeyDown = useCallback((e: React.KeyboardEvent, productName: string, dateStr: string) => {
+    if (e.key === 'Tab') {
+      e.preventDefault()
+      
+      const currentProductIndex = sortedProductData.findIndex(p => p.product.name === productName)
+      
+      if (currentProductIndex !== -1) {
+        let nextProductIndex = currentProductIndex + 1
+        
+        // 다음 제품이 없으면 첫 번째 제품으로 순환
+        if (nextProductIndex >= sortedProductData.length) {
+          nextProductIndex = 0
+        }
+        
+        const nextProductName = sortedProductData[nextProductIndex].product.name
+        const nextInputId = `input-${nextProductName}-${dateStr}`
+        
+        // 다음 입력 필드로 포커스 이동
+        setTimeout(() => {
+          const nextInput = document.getElementById(nextInputId) as HTMLInputElement
+          if (nextInput) {
+            nextInput.focus()
+            nextInput.select()
+          }
+        }, 0)
+      }
+    }
+  }, [sortedProductData])
+
+  // 일괄수정 저장
+  const handleBulkSave = async () => {
+    try {
+      // 로딩 상태 설정
+      setIsLoading(true)
+      
+      const updates = []
+
+      for (const [productName, dateValues] of Object.entries(editedValues)) {
+        for (const [dateStr, newOutboundQty] of Object.entries(dateValues)) {
+          // 기존 출고량과 비교
+          const productData = productDailyData.find(p => p.product.name === productName)
+          const originalOutboundQty = productData?.dailyData[dateStr]?.outQuantity || 0
+          
+          // 변경이 있는 경우에만 업데이트
+          if (newOutboundQty !== originalOutboundQty) {
+            // 'all' 위치인 경우 처리하지 않음 (특정 위치에서만 출고 가능)
+            if (selectedLocation === 'all') {
+              console.warn('Cannot process outbound for "all" locations')
+              continue
+            }
+            
+            updates.push({
+              product_name: productName,
+              date: dateStr,
+              outbound_quantity: newOutboundQty,
+              original_outbound_quantity: originalOutboundQty,
+              location_id: selectedLocation
+            })
+          }
+        }
+      }
+
+      if (updates.length > 0) {
+        console.log('Sending bulk outbound updates:', updates)
+        const response = await fetch('/api/inventory/bulk-outbound', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ updates })
+        })
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}))
+          console.error('API Error Response:', errorData)
+          throw new Error(errorData.error || '출고량 저장에 실패했습니다.')
+        }
+
+        // 성공 시 편집 모드 먼저 해제
+        setIsEditMode(false)
+        setEditedValues({})
+        
+        // 전체 데이터 다시 로드 (새 출고 기록 반영)
+        await loadMonthlyData()
+        
+        showNotification('success', '출고량이 성공적으로 저장되었습니다.')
+      } else {
+        // 변경된 출고량이 없는 경우
+        setIsEditMode(false)
+        setEditedValues({})
+        showNotification('error', '저장할 출고량이 없습니다.')
+      }
+    } catch (error) {
+      console.error('Bulk save error:', error)
+      showNotification('error', error instanceof Error ? error.message : '저장 중 오류가 발생했습니다.')
+    } finally {
+      // 로딩 상태 해제
+      setIsLoading(false)
+    }
+  }
+
+  // formatDateHeader를 메모이제이션하여 성능 최적화
+  const formatDateHeader = useCallback((dateStr: string) => {
     const date = new Date(dateStr)
     const currentMonth = currentDate.getMonth()
     const dateMonth = date.getMonth()
@@ -311,49 +647,46 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
       isWeekend: date.getDay() === 0 || date.getDay() === 6,
       isPrevMonth
     }
-  }
+  }, [currentDate])
 
+  // 오늘 날짜를 한 번만 계산하여 성능 최적화
+  const todayString = useMemo(() => {
+    const now = new Date()
+    const year = now.getFullYear()
+    const month = String(now.getMonth() + 1).padStart(2, '0')
+    const day = String(now.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+  }, [])
+
+  // getDayCellContent를 메모이제이션 제거하여 성능 최적화 (의존성 배열이 자주 변경됨)
   const getDayCellContent = (productData: ProductDailyData, dateStr: string) => {
     const dayData = productData.dailyData[dateStr]
-    const hasInbound = dayData.inQuantity > 0
-    const hasOutbound = dayData.outQuantity > 0
-    const hasMovement = hasInbound || hasOutbound
+    const isFuture = dateStr > todayString
+
+    // 편집 모드일 때는 출고량 입력 필드 표시
+    if (isEditMode && !isFuture) {
+      const currentValue = editedValues[productData.product.name]?.[dateStr] || 0
+      
+      return (
+        <OutboundInput
+          productName={productData.product.name}
+          dateStr={dateStr}
+          currentValue={currentValue}
+          maxValue={dayData.finalStock || 0}
+          finalStock={dayData.finalStock}
+          onChange={handleOutboundQuantityChange}
+          onKeyDown={handleKeyDown}
+        />
+      )
+    }
     
-    // 현재 날짜 확인 (로컬 타임존)
-    const today = (() => {
-      const now = new Date()
-      const year = now.getFullYear()
-      const month = String(now.getMonth() + 1).padStart(2, '0')
-      const day = String(now.getDate()).padStart(2, '0')
-      return `${year}-${month}-${day}`
-    })()
-    const isFuture = dateStr > today
-    
+    // 일반 모드: 출고량만 표시 (0이면 빈칸)
     return (
-      <div className="space-y-1">
-        {hasInbound && (
-          <div className="flex items-center justify-center">
-            <span className="inline-flex items-center px-1 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
-              <ArrowUp className="w-3 h-3 mr-1" />
-              +{dayData.inQuantity}
-            </span>
-          </div>
-        )}
-        {hasOutbound && (
-          <div className="flex items-center justify-center">
-            <span className="inline-flex items-center px-1 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800">
-              <ArrowDown className="w-3 h-3 mr-1" />
-              -{dayData.outQuantity}
-            </span>
-          </div>
-        )}
-        {/* 최종 재고 표시 - 오늘까지만 표시, 미래는 빈칸 */}
-        {!isFuture && (
-          <div className="flex items-center justify-center">
-            <span className={`text-xs font-bold ${hasMovement ? 'text-blue-700' : 'text-gray-500'}`}>
-              {dayData.finalStock}
-            </span>
-          </div>
+      <div className="flex items-center justify-center h-full">
+        {dayData.outQuantity > 0 && (
+          <span className="text-sm font-medium text-gray-900">
+            {dayData.outQuantity}
+          </span>
         )}
       </div>
     )
@@ -434,55 +767,95 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
       <div className="bg-white p-6 rounded-lg border">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <button
-              onClick={() => navigateMonth('prev')}
-              className="p-2 hover:bg-gray-100 rounded-md"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-2">
-              <h3 className="text-xl font-bold text-gray-900">
-                {currentDate.getFullYear()}년 {currentDate.getMonth() + 1}월
-              </h3>
+            {/* 통합/카테고리별 보기 토글 - 왼쪽으로 이동 */}
+            <div className="flex items-center gap-1 bg-gray-100 rounded-md p-1">
               <button
-                onClick={() => setShowDatePicker(true)}
-                className="p-1 hover:bg-gray-100 rounded-md"
-                title="월 선택"
+                onClick={() => setViewMode('single')}
+                className={`flex items-center gap-2 px-3 py-2 rounded text-sm font-medium ${
+                  viewMode === 'single' 
+                    ? 'bg-white text-primary-600 shadow'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
               >
-                <Calendar className="w-5 h-5 text-gray-600" />
+                <Layout className="w-4 h-4" />
+                통합보기
+              </button>
+              <button
+                onClick={() => setViewMode('category-separated')}
+                className={`flex items-center gap-2 px-3 py-2 rounded text-sm font-medium ${
+                  viewMode === 'category-separated' 
+                    ? 'bg-white text-primary-600 shadow' 
+                    : 'text-gray-600 hover:text-gray-800'
+                }`}
+              >
+                <Grid3X3 className="w-4 h-4" />
+                카테고리별
               </button>
             </div>
-            <button
-              onClick={() => navigateMonth('next')}
-              className="p-2 hover:bg-gray-100 rounded-md"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
+            
+            {/* 월 네비게이션 */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => navigateMonth('prev')}
+                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              
+              <button
+                onClick={() => setShowDatePicker(true)}
+                className="flex items-center gap-2 px-4 py-2 text-gray-700 hover:text-gray-900 hover:bg-gray-100 rounded-md font-medium"
+              >
+                <Calendar className="w-4 h-4" />
+                {currentDate.getFullYear()}년 {currentDate.getMonth() + 1}월
+              </button>
+              
+              <button
+                onClick={() => navigateMonth('next')}
+                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
           </div>
-          
-          <div className="flex items-center gap-1 bg-gray-100 rounded-md p-1">
+
+          <div className="flex items-center gap-3">
+            {/* 현재 날짜로 스크롤 버튼 */}
             <button
-              onClick={() => setViewMode('category-separated')}
-              className={`flex items-center gap-2 px-3 py-2 rounded text-sm font-medium ${
-                viewMode === 'category-separated' 
-                  ? 'bg-white text-primary-600 shadow' 
-                  : 'text-gray-600 hover:text-gray-800'
-              }`}
+              onClick={scrollToCurrentDate}
+              className="px-3 py-2 text-sm text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-md"
             >
-              <Grid3X3 className="w-4 h-4" />
-              카테고리
+              오늘로 이동
             </button>
-            <button
-              onClick={() => setViewMode('single')}
-              className={`flex items-center gap-2 px-3 py-2 rounded text-sm font-medium ${
-                viewMode === 'single' 
-                  ? 'bg-white text-primary-600 shadow' 
-                  : 'text-gray-600 hover:text-gray-800'
-              }`}
-            >
-              <Layout className="w-4 h-4" />
-              통합
-            </button>
+            
+            {/* 일괄수정 버튼 - 특정 위치가 선택된 경우에만 표시 */}
+            {selectedLocation !== 'all' && (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={toggleEditMode}
+                  disabled={isLoading}
+                  className={`px-4 py-2 text-sm font-medium rounded-md ${
+                    isEditMode
+                      ? 'bg-gray-500 text-white hover:bg-gray-600'
+                      : 'bg-primary-500 text-white hover:bg-primary-600'
+                  } ${isLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                >
+                  {isEditMode ? '취소' : '일괄수정'}
+                </button>
+                
+                {isEditMode && (
+                  <button
+                    onClick={handleBulkSave}
+                    disabled={isLoading}
+                    className={`px-4 py-2 text-sm font-medium bg-green-600 text-white hover:bg-green-700 rounded-md ${
+                      isLoading ? 'opacity-50 cursor-not-allowed' : ''
+                    }`}
+                  >
+                    {isLoading ? '저장 중...' : '저장'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -518,13 +891,25 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
             <p className="text-sm text-gray-500 mt-1">가로로 스크롤하여 전체 월간 데이터를 확인하세요</p>
           </div>
           
-          <div className="overflow-x-auto" ref={singleTableRef}>
-            <table className="min-w-full divide-y divide-gray-200" style={{ minWidth: `${384 + monthDates.length * 80}px` }}>
+          <div className="overflow-x-auto border border-gray-300" ref={singleTableRef}>
+            <table className="min-w-full divide-y divide-gray-300" style={{ minWidth: `${504 + monthDates.length * 80}px` }}>
               <thead className="bg-gray-50 sticky top-0">
                 <tr>
                   <th 
                     className="sticky left-0 z-20 bg-gray-50 border-r border-gray-300 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                    style={{ width: '240px', minWidth: '240px', maxWidth: '240px' }}
+                    style={{ width: '120px', minWidth: '120px', maxWidth: '120px' }}
+                    onClick={() => handleSort('category')}
+                  >
+                    <div className="flex items-center gap-1">
+                      카테고리
+                      {sortBy === 'category' && (
+                        sortOrder === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
+                      )}
+                    </div>
+                  </th>
+                  <th 
+                    className="sticky z-20 bg-gray-50 border-r border-gray-300 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
+                    style={{ left: '120px', width: '240px', minWidth: '240px', maxWidth: '240px' }}
                     onClick={() => handleSort('name')}
                   >
                     <div className="flex items-center gap-1">
@@ -536,7 +921,7 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
                   </th>
                   <th 
                     className="sticky z-20 bg-gray-50 border-r border-gray-300 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                    style={{ left: '240px', width: '120px', minWidth: '120px', maxWidth: '120px' }}
+                    style={{ left: '360px', width: '120px', minWidth: '120px', maxWidth: '120px' }}
                     onClick={() => handleSort('stock')}
                   >
                     <div className="flex items-center gap-1">
@@ -551,7 +936,7 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
                     return (
                       <th 
                         key={dateStr} 
-                        className={`px-2 py-3 text-center text-xs font-medium uppercase tracking-wider min-w-20 ${
+                        className={`px-2 py-3 text-center text-xs font-medium uppercase tracking-wider min-w-20 border-r border-gray-200 ${
                           dateInfo.isPrevMonth 
                             ? 'bg-gray-100 text-gray-400'
                             : dateInfo.isWeekend 
@@ -573,26 +958,31 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
                   })}
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
+              <tbody className="bg-white divide-y divide-gray-300">
                 {sortedProductData.map((productData, index) => (
                   <tr key={productData.product.name} className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
                     <td 
                       className="sticky left-0 z-10 bg-inherit border-r border-gray-300 px-4 py-3"
-                      style={{ width: '240px', minWidth: '240px', maxWidth: '240px' }}
+                      style={{ width: '120px', minWidth: '120px', maxWidth: '120px' }}
                     >
-                      <div className="text-sm font-medium text-gray-900">
-                        {productData.product.name}
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        {productData.product.category?.name}
+                      <div className="text-sm font-medium text-gray-700">
+                        {productData.product.category?.name || '미분류'}
                       </div>
                     </td>
                     <td 
                       className="sticky z-10 bg-inherit border-r border-gray-300 px-4 py-3"
-                      style={{ left: '240px', width: '120px', minWidth: '120px', maxWidth: '120px' }}
+                      style={{ left: '120px', width: '240px', minWidth: '240px', maxWidth: '240px' }}
                     >
-                      <div className="text-sm font-semibold text-blue-600">
-                        {productData.product.currentStock?.toLocaleString() || 0}
+                      <div className="text-sm font-medium text-gray-900">
+                        {productData.product.name}
+                      </div>
+                    </td>
+                    <td 
+                      className="sticky z-10 bg-inherit border-r border-gray-300 px-4 py-3"
+                      style={{ left: '360px', width: '120px', minWidth: '120px', maxWidth: '120px' }}
+                    >
+                      <div className={`text-sm font-semibold ${isEditMode ? 'text-green-600' : 'text-blue-600'}`}>
+                        {getAdjustedCurrentStock(productData).toLocaleString()}
                       </div>
                     </td>
                     {monthDates.map(dateStr => {
@@ -602,7 +992,7 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
                       return (
                         <td 
                           key={dateStr} 
-                          className={`px-2 py-3 text-center min-w-20 ${
+                          className={`px-2 py-3 text-center min-w-20 border-r border-gray-200 ${
                             dateInfo.isPrevMonth 
                               ? 'bg-gray-100' 
                               : dateInfo.isWeekend 
@@ -642,14 +1032,25 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
             productDataByCategory && Object.entries(productDataByCategory).map(([categoryName, categoryData]) => (
               <div key={categoryName} className="bg-white rounded-lg border overflow-hidden">
                 <div className="px-6 py-4 border-b bg-gray-50">
-                  <h4 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-                    <Package className="w-5 h-5" />
-                    {categoryData.category.name} 
-                    <span className="text-sm font-normal text-gray-600">
-                      ({categoryData.products.length}개 제품)
-                    </span>
-                  </h4>
-                  <p className="text-sm text-gray-500 mt-1">가로로 스크롤하여 전체 월간 데이터를 확인하세요</p>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+                        <Package className="w-5 h-5" />
+                        {categoryData.category.name} 
+                        <span className="text-sm font-normal text-gray-600">
+                          ({categoryData.products.length}개 제품)
+                        </span>
+                      </h4>
+                      <p className="text-sm text-gray-500 mt-1">가로로 스크롤하여 전체 월간 데이터를 확인하세요</p>
+                    </div>
+                    
+                    {/* 카테고리별 일괄수정 상태 표시 */}
+                    {selectedLocation !== 'all' && isEditMode && (
+                      <div className="text-sm text-green-600 font-medium">
+                        일괄수정 모드
+                      </div>
+                    )}
+                  </div>
                 </div>
                 
                 <div 
@@ -731,8 +1132,8 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
                             className="sticky z-10 bg-inherit border-r border-gray-300 px-4 py-3"
                             style={{ left: '240px', width: '120px', minWidth: '120px', maxWidth: '120px' }}
                           >
-                            <div className="text-sm font-semibold text-blue-600">
-                              {productData.product.currentStock?.toLocaleString() || 0}
+                            <div className={`text-sm font-semibold ${isEditMode ? 'text-green-600' : 'text-blue-600'}`}>
+                              {getAdjustedCurrentStock(productData).toLocaleString()}
                             </div>
                           </td>
                           {monthDates.map(dateStr => {
@@ -826,6 +1227,43 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 알림 모달 */}
+      {notification.show && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full">
+            <div className={`flex items-center gap-3 p-6 ${
+              notification.type === 'success' ? 'text-green-600' : 'text-red-600'
+            }`}>
+              <div className="flex-shrink-0">
+                {notification.type === 'success' ? (
+                  <CheckCircle className="w-8 h-8" />
+                ) : (
+                  <AlertCircle className="w-8 h-8" />
+                )}
+              </div>
+              <div className="flex-1">
+                <p className="text-base font-medium text-gray-900">
+                  {notification.message}
+                </p>
+              </div>
+            </div>
+            <div className="px-6 pb-6">
+              <div className="flex justify-end">
+                <button
+                  onClick={() => setNotification({ show: false, type: 'success', message: '' })}
+                  className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2"
+                >
+                  확인
+                </button>
+              </div>
+            </div>
+            <div className={`h-1 ${
+              notification.type === 'success' ? 'bg-green-500' : 'bg-red-500'
+            }`} />
           </div>
         </div>
       )}

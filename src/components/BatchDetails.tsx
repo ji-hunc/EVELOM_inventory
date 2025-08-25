@@ -175,24 +175,26 @@ export default function BatchDetails({
             <td className="px-4 py-3 text-sm text-gray-500" style={showImages ? {width: '110px'} : undefined}>
               {batch.last_modified_by_user?.username || '-'}
             </td>
-            <td className="px-4 py-3 text-right" style={showImages ? {width: '90px'} : undefined}>
-              <div className="flex items-center justify-end gap-2">
-                {!isAllSelected && canEditLocation(batch.location_id) && (
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onEditInventory(batch)
-                    }}
-                    className="text-primary-600 hover:text-primary-900"
-                    title="재고 이동"
-                    disabled={isEditMode}
-                  >
-                    <Edit className="w-4 h-4" />
-                  </button>
-                )}
-                {/* 삭제 버튼 제거됨 */}
-              </div>
-            </td>
+            {user.role !== 'general' && (
+              <td className="px-4 py-3 text-right" style={showImages ? {width: '90px'} : undefined}>
+                <div className="flex items-center justify-end gap-2">
+                  {!isAllSelected && canEditLocation(batch.location_id) && (
+                    <button 
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onEditInventory(batch)
+                      }}
+                      className="text-primary-600 hover:text-primary-900"
+                      title="재고 이동"
+                      disabled={isEditMode}
+                    >
+                      <Edit className="w-4 h-4" />
+                    </button>
+                  )}
+                  {/* 삭제 버튼 제거됨 */}
+                </div>
+              </td>
+            )}
           </tr>
         )
       })}
