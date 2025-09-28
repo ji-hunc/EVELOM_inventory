@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
           category:categories(*)
         ),
         location:locations(*),
-        last_modified_user:users!inventory_last_modified_by_fkey(username)
+        last_modified_by_user:users!inventory_last_modified_by_fkey(username)
       `)
       .order('current_stock')
 
@@ -152,7 +152,8 @@ export async function POST(request: NextRequest) {
         .from('inventory')
         .update({
           current_stock: newStock,
-          last_updated: getKoreanTime()
+          last_updated: getKoreanTime(),
+          last_modified_by: 'system' // TODO: 사용자 정보를 받아오도록 수정
         })
         .eq('id', existingInventory.id)
 
@@ -173,7 +174,8 @@ export async function POST(request: NextRequest) {
             location_id,
             batch_code,
             current_stock: quantity,
-            last_updated: getKoreanTime()
+            last_updated: getKoreanTime(),
+            last_modified_by: 'system' // TODO: 사용자 정보를 받아오도록 수정
           }
         ])
 

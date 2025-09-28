@@ -349,6 +349,7 @@ export default function Dashboard() {
         products={products}
         locations={locations}
         onStockAdded={loadInitialData}
+        user={user}
       />
 
       {/* 재고 이동 모달 */}

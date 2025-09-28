@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { X, Package, Download, Upload, Check } from 'lucide-react'
-import { Product, Location } from '@/types'
+import { Product, Location, User } from '@/types'
 import { downloadStockInputTemplate, parseStockExcelFile, ExcelStockData } from '@/lib/excel-template'
 
 interface StockInputModalProps {
@@ -11,6 +11,7 @@ interface StockInputModalProps {
   products: Product[]
   locations: Location[]
   onStockAdded: () => void
+  user: User
 }
 
 export default function StockInputModal({
@@ -18,7 +19,8 @@ export default function StockInputModal({
   onClose,
   products,
   locations,
-  onStockAdded
+  onStockAdded,
+  user
 }: StockInputModalProps) {
   const [formData, setFormData] = useState({
     category: '',
@@ -146,7 +148,7 @@ export default function StockInputModal({
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ stocks: excelData })
+        body: JSON.stringify({ stocks: excelData, username: user.username })
       })
 
       const responseData = await response.json()

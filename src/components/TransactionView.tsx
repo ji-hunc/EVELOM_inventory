@@ -22,14 +22,24 @@ export default function TransactionView({
 }: TransactionViewProps) {
   const [movements, setMovements] = useState<InventoryMovement[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [filters, setFilters] = useState({
-    movementType: 'all' as 'all' | 'in' | 'out' | 'adjustment' | 'transfer',
-    productId: 'all',
-    categoryId: 'all',
-    dateFrom: '',
-    dateTo: '',
-    searchQuery: ''
-  })
+  const getInitialFilters = () => {
+    const today = new Date()
+    const kstToday = new Date(today.getTime() + (9 * 60 * 60 * 1000))
+    const kstTwoDaysAgo = new Date(kstToday)
+    kstTwoDaysAgo.setDate(kstToday.getDate() - 2)
+    
+    return {
+      movementType: 'all' as 'all' | 'in' | 'out' | 'adjustment' | 'transfer',
+      productId: 'all',
+      categoryId: 'all',
+      dateFrom: kstTwoDaysAgo.toISOString().split('T')[0],
+      dateTo: kstToday.toISOString().split('T')[0],
+      searchQuery: ''
+    }
+  }
+
+  const [filters, setFilters] = useState(getInitialFilters())
+  const [appliedFilters, setAppliedFilters] = useState(getInitialFilters())
   const [pagination, setPagination] = useState({
     page: 1,
     limit: 50,
@@ -43,13 +53,15 @@ export default function TransactionView({
   useEffect(() => {
     setPagination(prev => ({ ...prev, page: 1 }))
     loadMovements(1)
-  }, [selectedLocation, filters, pageSize])
+  }, [selectedLocation, appliedFilters, pageSize])
 
   useEffect(() => {
-    if (pagination.page > 1) {
-      loadMovements(pagination.page)
-    }
+    loadMovements(pagination.page)
   }, [pagination.page])
+
+  useEffect(() => {
+    handleSearch()
+  }, [selectedLocation])
 
   const loadMovements = async (page = 1) => {
     try {
@@ -63,28 +75,28 @@ export default function TransactionView({
         params.append('location_id', selectedLocation)
       }
       
-      if (filters.movementType !== 'all') {
-        params.append('movement_type', filters.movementType)
+      if (appliedFilters.movementType !== 'all') {
+        params.append('movement_type', appliedFilters.movementType)
       }
       
-      if (filters.productId !== 'all') {
-        params.append('product_id', filters.productId)
+      if (appliedFilters.productId !== 'all') {
+        params.append('product_id', appliedFilters.productId)
       }
       
-      if (filters.categoryId !== 'all') {
-        params.append('category_id', filters.categoryId)
+      if (appliedFilters.categoryId !== 'all') {
+        params.append('category_id', appliedFilters.categoryId)
       }
       
-      if (filters.dateFrom) {
-        params.append('start_date', filters.dateFrom)
+      if (appliedFilters.dateFrom) {
+        params.append('start_date', appliedFilters.dateFrom)
       }
       
-      if (filters.dateTo) {
-        params.append('end_date', filters.dateTo)
+      if (appliedFilters.dateTo) {
+        params.append('end_date', appliedFilters.dateTo)
       }
       
-      if (filters.searchQuery) {
-        params.append('search', filters.searchQuery)
+      if (appliedFilters.searchQuery) {
+        params.append('search', appliedFilters.searchQuery)
       }
       
       const response = await fetch(`/api/movements?${params}`)
@@ -156,9 +168,20 @@ export default function TransactionView({
     }
   }
 
+  const handleSearch = () => {
+    setAppliedFilters({ ...filters })
+    setPagination(prev => ({ ...prev, page: 1 }))
+  }
+
+  const handleReset = () => {
+    const resetFilters = getInitialFilters()
+    setFilters(resetFilters)
+    setAppliedFilters(resetFilters)
+  }
+
   const exportToExcel = () => {
-    const dateRange = filters.dateFrom && filters.dateTo 
-      ? `${filters.dateFrom}_${filters.dateTo}`
+    const dateRange = appliedFilters.dateFrom && appliedFilters.dateTo 
+      ? `${appliedFilters.dateFrom}_${appliedFilters.dateTo}`
       : '전체기간'
     
     exportMovementsToExcel(movements, dateRange)
@@ -287,20 +310,19 @@ export default function TransactionView({
             />
           </div>
 
-          {/* 필터 초기화 */}
-          <div className="flex items-end">
+          {/* 검색 및 초기화 버튼 */}
+          <div className="flex items-end gap-2">
             <button
-              onClick={() => setFilters({
-                movementType: 'all',
-                productId: 'all',
-                categoryId: 'all',
-                dateFrom: '',
-                dateTo: '',
-                searchQuery: ''
-              })}
-              className="btn-secondary w-full"
+              onClick={handleSearch}
+              className="btn-primary px-6"
             >
-              필터 초기화
+              검색
+            </button>
+            <button
+              onClick={handleReset}
+              className="btn-secondary"
+            >
+              초기화
             </button>
           </div>
         </div>

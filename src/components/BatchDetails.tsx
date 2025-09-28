@@ -110,11 +110,6 @@ export default function BatchDetails({
                     <span className="w-2 h-2 bg-blue-400 rounded-full"></span>
                     {batch.product?.name}
                   </div>
-                  {batch.product?.code && (
-                    <div className="text-xs text-gray-500">
-                      {batch.product.code}
-                    </div>
-                  )}
                 </div>
               </div>
             </td>

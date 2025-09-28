@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react'
-import { InventoryMovement, Product, Location, Category, Inventory } from '@/types'
+import { InventoryMovement, Product, Location, Category, Inventory, User } from '@/types'
 import { ChevronLeft, ChevronRight, Calendar, ArrowUp, ArrowDown, Layout, Grid3X3, Package, CheckCircle, AlertCircle, X } from 'lucide-react'
 
 interface MonthlyViewProps {
@@ -10,6 +10,7 @@ interface MonthlyViewProps {
   locations: Location[]
   categories: Category[]
   inventory: Inventory[]
+  user: User
 }
 
 interface DailyMovementData {
@@ -74,7 +75,7 @@ const OutboundInput = memo(({ productName, dateStr, currentValue, maxValue, fina
   )
 })
 
-export default function MonthlyView({ selectedLocation, products, locations, categories, inventory }: MonthlyViewProps) {
+export default function MonthlyView({ selectedLocation, products, locations, categories, inventory, user }: MonthlyViewProps) {
   const [currentDate, setCurrentDate] = useState(new Date())
   const [productDailyData, setProductDailyData] = useState<ProductDailyData[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -602,7 +603,7 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
           headers: {
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ updates })
+          body: JSON.stringify({ updates, username: user.username })
         })
 
         if (!response.ok) {

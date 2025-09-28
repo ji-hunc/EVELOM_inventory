@@ -803,11 +803,6 @@ export default function InventoryTable({
                                   </span>
                                 )}
                               </div>
-                              {group.product?.code && (
-                                <div className="text-xs text-gray-500">
-                                  {group.product.code}
-                                </div>
-                              )}
                             </div>
                           </div>
                         </td>
@@ -970,6 +965,7 @@ export default function InventoryTable({
         locations={locations}
         categories={categories}
         inventory={inventory}
+        user={user}
       />
     );
   }
@@ -1309,11 +1305,6 @@ export default function InventoryTable({
                                     </span>
                                   )}
                                 </div>
-                                {group.product?.code && (
-                                  <div className="text-xs text-gray-500">
-                                    {group.product.code}
-                                  </div>
-                                )}
                               </div>
                             </div>
                           </td>

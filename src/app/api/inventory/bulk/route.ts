@@ -5,7 +5,7 @@ import { getKoreanDateString, getKoreanTime } from '@/lib/date-utils'
 
 export async function POST(request: NextRequest) {
   try {
-    const { stocks }: { stocks: ExcelStockData[] } = await request.json()
+    const { stocks, username }: { stocks: ExcelStockData[]; username?: string } = await request.json()
 
     if (!stocks || stocks.length === 0) {
       return NextResponse.json({ error: '등록할 재고 데이터가 없습니다.' }, { status: 400 })
@@ -126,7 +126,8 @@ export async function POST(request: NextRequest) {
           .from('inventory')
           .update({
             current_stock: stock.new_stock,
-            last_updated: getKoreanTime()
+            last_updated: getKoreanTime(),
+            last_modified_by: username || 'system'
           })
           .eq('id', existingInventory.id)
 
@@ -143,7 +144,8 @@ export async function POST(request: NextRequest) {
               location_id: stock.location_id,
               batch_code: stock.batch_code,
               current_stock: stock.quantity,
-              last_updated: getKoreanTime()
+              last_updated: getKoreanTime(),
+              last_modified_by: username || 'system'
             }
           ])
 

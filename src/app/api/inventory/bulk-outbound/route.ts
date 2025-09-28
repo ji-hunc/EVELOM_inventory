@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     console.log('Received bulk outbound request:', body)
     
-    const { updates }: { updates: BulkOutboundUpdate[] } = body
+    const { updates, username }: { updates: BulkOutboundUpdate[]; username?: string } = body
 
     if (!updates || !Array.isArray(updates) || updates.length === 0) {
       console.log('Invalid updates data:', updates)
@@ -130,7 +130,11 @@ async function adjustInventoryOut(inventoryItems: any[], quantity: number, produ
     // 재고 업데이트
     const { error: updateError } = await supabaseAdmin
       .from('inventory')
-      .update({ current_stock: newStock })
+      .update({ 
+        current_stock: newStock,
+        last_updated: getKoreanTime(),
+        last_modified_by: username || 'system'
+      })
       .eq('product_id', item.product_id)
       .eq('location_id', item.location_id)
       .eq('batch_code', item.batch_code)
@@ -178,7 +182,11 @@ async function adjustInventoryIn(inventoryItems: any[], quantity: number, produc
   // 재고 업데이트
   const { error: updateError } = await supabaseAdmin
     .from('inventory')
-    .update({ current_stock: newStock })
+    .update({ 
+        current_stock: newStock,
+        last_updated: getKoreanTime(),
+        last_modified_by: username || 'system'
+      })
     .eq('product_id', firstItem.product_id)
     .eq('location_id', firstItem.location_id)
     .eq('batch_code', firstItem.batch_code)
