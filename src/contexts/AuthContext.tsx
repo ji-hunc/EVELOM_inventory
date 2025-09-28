@@ -27,20 +27,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       setIsLoading(true)
 
-      // Try to refresh token to check if user is still authenticated
-      const response = await fetch('/api/auth/refresh', {
-        method: 'POST',
+      // First try to get current user info if token exists
+      const meResponse = await fetch('/api/auth/me', {
+        method: 'GET',
         credentials: 'include',
       })
 
-      if (response.ok) {
-        const data = await response.json()
+      if (meResponse.ok) {
+        const data = await meResponse.json()
         setUser(data.user)
 
         // Load alert preference from localStorage (this is not sensitive data)
         const storedAlertEnabled = localStorage.getItem('evelom-alert-enabled')
         if (storedAlertEnabled !== null) {
           setAlertEnabled(storedAlertEnabled === 'true')
+        }
+      } else if (meResponse.status === 401) {
+        // Token might be expired, try to refresh
+        const refreshResponse = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          credentials: 'include',
+        })
+
+        if (refreshResponse.ok) {
+          const refreshData = await refreshResponse.json()
+          setUser(refreshData.user)
+
+          // Load alert preference from localStorage
+          const storedAlertEnabled = localStorage.getItem('evelom-alert-enabled')
+          if (storedAlertEnabled !== null) {
+            setAlertEnabled(storedAlertEnabled === 'true')
+          }
+        } else {
+          setUser(null)
         }
       } else {
         setUser(null)
