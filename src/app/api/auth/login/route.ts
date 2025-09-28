@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateUser } from '@/lib/auth'
+import { generateTokens } from '@/lib/jwt'
 
 export async function POST(request: NextRequest) {
   try {
@@ -21,7 +22,31 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    return NextResponse.json({ user })
+    const { accessToken, refreshToken } = generateTokens(user)
+
+    const response = NextResponse.json({
+      user,
+      message: 'Login successful'
+    })
+
+    // Set secure HTTP-only cookies
+    response.cookies.set('access_token', accessToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      maxAge: 24 * 60 * 60, // 24 hours
+      path: '/'
+    })
+
+    response.cookies.set('refresh_token', refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      maxAge: 7 * 24 * 60 * 60, // 7 days
+      path: '/'
+    })
+
+    return response
   } catch (error) {
     console.error('Login API error:', error)
     return NextResponse.json(

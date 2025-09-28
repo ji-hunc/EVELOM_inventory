@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { requireAuth } from '@/lib/auth-utils'
 
 export async function PUT(request: NextRequest) {
   try {
-    const { username, alert_threshold } = await request.json()
-    console.log('Settings API - Received data:', { username, alert_threshold })
+    // Verify authentication
+    const user = requireAuth(request)
 
-    if (!username || alert_threshold === undefined) {
+    const { alert_threshold } = await request.json()
+    console.log('Settings API - Received data:', { userId: user.id, alert_threshold })
+
+    if (alert_threshold === undefined) {
       return NextResponse.json(
-        { error: 'Missing required fields' },
+        { error: 'Alert threshold is required' },
         { status: 400 }
       )
     }
@@ -20,55 +24,11 @@ export async function PUT(request: NextRequest) {
       )
     }
 
-    // 먼저 사용자가 존재하는지 확인
-    const { data: existingUser, error: checkError } = await supabaseAdmin
-      .from('users')
-      .select('username, alert_threshold')
-      .eq('username', username)
-      .single()
-
-    console.log('Existing user check:', { existingUser, checkError })
-
-    if (checkError && checkError.code === 'PGRST116') {
-      // 사용자가 존재하지 않으면 생성
-      console.log('User not found, creating new user:', username)
-      const { data: newUser, error: createError } = await supabaseAdmin
-        .from('users')
-        .insert({
-          username,
-          role: username.includes('admin') ? 'master' : 'general',
-          alert_threshold,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString()
-        })
-        .select()
-        .single()
-
-      if (createError) {
-        console.error('User creation error:', createError)
-        return NextResponse.json(
-          { error: 'Failed to create user', details: createError },
-          { status: 500 }
-        )
-      }
-
-      const { password_hash, ...userWithoutPassword } = newUser
-      return NextResponse.json({
-        success: true,
-        user: userWithoutPassword
-      })
-    } else if (checkError || !existingUser) {
-      console.error('User lookup error:', { username, checkError })
-      return NextResponse.json(
-        { error: 'User lookup failed', username, details: checkError },
-        { status: 500 }
-      )
-    }
-
+    // Update user's alert threshold
     const { data, error } = await supabaseAdmin
       .from('users')
       .update({ alert_threshold })
-      .eq('username', username)
+      .eq('id', user.id)
       .select()
       .single()
 
@@ -90,6 +50,14 @@ export async function PUT(request: NextRequest) {
 
   } catch (error) {
     console.error('Settings API error:', error)
+
+    if (error instanceof Error && error.message === 'Unauthorized') {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      )
+    }
+
     return NextResponse.json(
       { error: 'Internal server error', details: error instanceof Error ? error.message : 'Unknown error' },
       { status: 500 }

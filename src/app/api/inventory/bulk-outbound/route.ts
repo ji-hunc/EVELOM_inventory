@@ -117,7 +117,12 @@ export async function POST(request: NextRequest) {
 }
 
 // 출고 증가 처리 (재고에서 차감)
-async function adjustInventoryOut(inventoryItems: any[], quantity: number, product_name: string, location_id: string, date: string) {
+async function adjustInventoryOut(inventoryItems: Array<{
+  product_id: string;
+  location_id: string;
+  batch_code: string;
+  current_stock: number;
+}>, quantity: number, product_name: string, location_id: string, date: string) {
   let remainingQuantity = quantity
   const movementInserts = []
 
@@ -172,7 +177,12 @@ async function adjustInventoryOut(inventoryItems: any[], quantity: number, produ
 }
 
 // 출고 감소 처리 (재고에 반환)
-async function adjustInventoryIn(inventoryItems: any[], quantity: number, product_name: string, location_id: string, date: string) {
+async function adjustInventoryIn(inventoryItems: Array<{
+  product_id: string;
+  location_id: string;
+  batch_code: string;
+  current_stock: number;
+}>, quantity: number, product_name: string, location_id: string, date: string) {
   // 첫 번째 배치에 모든 반환량 추가 (간단한 구현)
   const firstItem = inventoryItems[0]
   if (!firstItem) return

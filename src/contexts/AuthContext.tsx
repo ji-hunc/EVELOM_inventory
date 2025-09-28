@@ -5,10 +5,11 @@ import { User, AuthState } from '@/types'
 
 interface AuthContextType extends AuthState {
   login: (username: string, password: string) => Promise<boolean>
-  logout: () => void
+  logout: () => Promise<void>
   updateUser: (updatedUser: User) => void
   alertEnabled: boolean
   toggleAlert: () => void
+  refreshAuth: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -19,43 +20,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [alertEnabled, setAlertEnabled] = useState(true)
 
   useEffect(() => {
-    // 페이지 로드 시 localStorage에서 사용자 정보 및 알림 설정 복원
-    const storedUser = localStorage.getItem('evelom-user')
-    const storedAlertEnabled = localStorage.getItem('evelom-alert-enabled')
-    
-    if (storedUser) {
-      try {
-        const parsedUser = JSON.parse(storedUser)
-        setUser(parsedUser)
-      } catch (error) {
-        console.error('Failed to parse stored user:', error)
-        localStorage.removeItem('evelom-user')
-      }
-    }
-    
-    if (storedAlertEnabled !== null) {
-      setAlertEnabled(storedAlertEnabled === 'true')
-    }
-    
-    setIsLoading(false)
+    checkAuth()
   }, [])
+
+  const checkAuth = async () => {
+    try {
+      setIsLoading(true)
+
+      // Try to refresh token to check if user is still authenticated
+      const response = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        credentials: 'include',
+      })
+
+      if (response.ok) {
+        const data = await response.json()
+        setUser(data.user)
+
+        // Load alert preference from localStorage (this is not sensitive data)
+        const storedAlertEnabled = localStorage.getItem('evelom-alert-enabled')
+        if (storedAlertEnabled !== null) {
+          setAlertEnabled(storedAlertEnabled === 'true')
+        }
+      } else {
+        setUser(null)
+      }
+    } catch (error) {
+      console.error('Auth check error:', error)
+      setUser(null)
+    } finally {
+      setIsLoading(false)
+    }
+  }
 
   const login = async (username: string, password: string): Promise<boolean> => {
     try {
       setIsLoading(true)
-      
+
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
+        credentials: 'include',
         body: JSON.stringify({ username, password }),
       })
 
       if (response.ok) {
         const userData = await response.json()
         setUser(userData.user)
-        localStorage.setItem('evelom-user', JSON.stringify(userData.user))
         return true
       } else {
         return false
@@ -68,14 +81,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const logout = () => {
-    setUser(null)
-    localStorage.removeItem('evelom-user')
+  const logout = async () => {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+      })
+    } catch (error) {
+      console.error('Logout error:', error)
+    } finally {
+      setUser(null)
+    }
+  }
+
+  const refreshAuth = async () => {
+    await checkAuth()
   }
 
   const updateUser = (updatedUser: User) => {
     setUser(updatedUser)
-    localStorage.setItem('evelom-user', JSON.stringify(updatedUser))
   }
 
   const toggleAlert = () => {
@@ -85,7 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, logout, updateUser, alertEnabled, toggleAlert }}>
+    <AuthContext.Provider value={{ user, isLoading, login, logout, updateUser, alertEnabled, toggleAlert, refreshAuth }}>
       {children}
     </AuthContext.Provider>
   )

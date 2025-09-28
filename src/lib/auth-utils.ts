@@ -1,28 +1,41 @@
 import { NextRequest } from 'next/server'
-import { supabaseAdmin } from './supabase-admin'
 
-export async function getCurrentUser(request: NextRequest) {
-  try {
-    // Authorization 헤더에서 사용자 정보 추출
-    const authHeader = request.headers.get('authorization')
-    if (!authHeader) return null
-    
-    // 간단한 토큰 기반 인증 (실제 환경에서는 JWT 등 사용)
-    const token = authHeader.replace('Bearer ', '')
-    const [username] = Buffer.from(token, 'base64').toString().split(':')
-    
-    if (!username) return null
-    
-    const { data: user } = await supabaseAdmin
-      .from('users')
-      .select('*')
-      .eq('username', username)
-      .single()
-      
-    return user
-  } catch (error) {
+export interface RequestUser {
+  id: string
+  username: string
+  role: string
+}
+
+export function getUserFromRequest(request: NextRequest): RequestUser | null {
+  const userId = request.headers.get('x-user-id')
+  const username = request.headers.get('x-username')
+  const role = request.headers.get('x-user-role')
+
+  if (!userId || !username || !role) {
     return null
   }
+
+  return {
+    id: userId,
+    username,
+    role
+  }
+}
+
+export function requireAuth(request: NextRequest): RequestUser {
+  const user = getUserFromRequest(request)
+  if (!user) {
+    throw new Error('Unauthorized')
+  }
+  return user
+}
+
+export function requireRole(request: NextRequest, allowedRoles: string[]): RequestUser {
+  const user = requireAuth(request)
+  if (!allowedRoles.includes(user.role)) {
+    throw new Error('Forbidden')
+  }
+  return user
 }
 
 export function isReadOnlyUser(user: { role: string } | null): boolean {
