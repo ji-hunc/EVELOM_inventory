@@ -1,9 +1,9 @@
 import jwt from 'jsonwebtoken'
 import { User } from '@/types'
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production'
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h'
-const REFRESH_TOKEN_EXPIRES_IN = process.env.REFRESH_TOKEN_EXPIRES_IN || '7d'
+const JWT_SECRET: string = process.env.JWT_SECRET || 'your-secret-key-change-in-production'
+const JWT_EXPIRES_IN: string = process.env.JWT_EXPIRES_IN || '24h'
+const REFRESH_TOKEN_EXPIRES_IN: string = process.env.REFRESH_TOKEN_EXPIRES_IN || '7d'
 
 console.log('[JWT] Initialized with secret:', JWT_SECRET === 'your-secret-key-change-in-production' ? 'using default' : 'using env variable')
 
@@ -16,17 +16,19 @@ export interface JWTPayload {
 
 export function generateTokens(user: User): { accessToken: string; refreshToken: string } {
   const payload: Omit<JWTPayload, 'type'> = {
-    userId: user.id,
+    userId: user.username,
     username: user.username,
     role: user.role
   }
 
+  // @ts-expect-error - TypeScript has issues with expiresIn type inference
   const accessToken = jwt.sign(
     { ...payload, type: 'access' },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES_IN }
   )
 
+  // @ts-expect-error - TypeScript has issues with expiresIn type inference
   const refreshToken = jwt.sign(
     { ...payload, type: 'refresh' },
     JWT_SECRET,

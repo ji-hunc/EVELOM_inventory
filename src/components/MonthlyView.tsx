@@ -1,15 +1,13 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react'
-import { InventoryMovement, Product, Location, Category, Inventory, User } from '@/types'
-import { ChevronLeft, ChevronRight, Calendar, ArrowUp, ArrowDown, Layout, Grid3X3, Package, CheckCircle, AlertCircle, X } from 'lucide-react'
+import { InventoryMovement, Product, Category, User } from '@/types'
+import { ChevronLeft, ChevronRight, Calendar, ArrowUp, ArrowDown, Layout, Grid3X3, Package, CheckCircle, AlertCircle } from 'lucide-react'
 
 interface MonthlyViewProps {
   selectedLocation: string
   products: Product[]
-  locations: Location[]
   categories: Category[]
-  inventory: Inventory[]
   user: User
 }
 
@@ -32,15 +30,14 @@ interface OutboundInputProps {
   dateStr: string
   currentValue: number
   maxValue: number
-  finalStock: number
   onChange: (productName: string, dateStr: string, value: string) => void
   onKeyDown: (e: React.KeyboardEvent, productName: string, dateStr: string) => void
 }
 
-const OutboundInput = memo(({ productName, dateStr, currentValue, maxValue, finalStock, onChange, onKeyDown }: OutboundInputProps) => {
+const OutboundInput = memo(({ productName, dateStr, currentValue, maxValue, onChange, onKeyDown }: OutboundInputProps) => {
   const displayValue = currentValue === 0 ? '' : currentValue.toString()
   const inputId = `input-${productName}-${dateStr}`
-  
+
   return (
     <div className="flex items-center justify-center h-full">
       <input
@@ -69,13 +66,14 @@ const OutboundInput = memo(({ productName, dateStr, currentValue, maxValue, fina
     prevProps.dateStr === nextProps.dateStr &&
     prevProps.currentValue === nextProps.currentValue &&
     prevProps.maxValue === nextProps.maxValue &&
-    prevProps.finalStock === nextProps.finalStock &&
     prevProps.onChange === nextProps.onChange &&
     prevProps.onKeyDown === nextProps.onKeyDown
   )
 })
 
-export default function MonthlyView({ selectedLocation, products, locations, categories, inventory, user }: MonthlyViewProps) {
+OutboundInput.displayName = 'OutboundInput'
+
+export default function MonthlyView({ selectedLocation, products, categories, user }: MonthlyViewProps) {
   const [currentDate, setCurrentDate] = useState(new Date())
   const [productDailyData, setProductDailyData] = useState<ProductDailyData[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -104,7 +102,7 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
   }
 
   // 현재 날짜로 스크롤 함수
-  const scrollToCurrentDate = () => {
+  const scrollToCurrentDate = useCallback(() => {
     const today = new Date()
     const todayStr = today.toISOString().split('T')[0]
     
@@ -129,84 +127,9 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
         }
       })
     }
-  }
+  }, [monthDates])
 
-  useEffect(() => {
-    loadMonthlyData()
-  }, [currentDate, selectedLocation])
-
-  // 데이터 로딩 완료 후 현재 날짜로 스크롤
-  useEffect(() => {
-    if (!isLoading && monthDates.length > 0) {
-      // 약간의 지연을 주고 스크롤 (DOM 렌더링 완료 후)
-      setTimeout(scrollToCurrentDate, 100)
-    }
-  }, [isLoading, monthDates])
-
-  // viewMode 변경 시에도 스크롤 적용
-  useEffect(() => {
-    if (!isLoading && monthDates.length > 0) {
-      // DOM 업데이트 후 스크롤
-      setTimeout(scrollToCurrentDate, 200)
-    }
-  }, [viewMode])
-
-  // 최신 재고 데이터를 가져와서 현재고 업데이트하는 함수
-  const refreshInventoryData = async () => {
-    try {
-      const inventoryParams = new URLSearchParams()
-      if (selectedLocation !== 'all') {
-        inventoryParams.append('location_id', selectedLocation)
-      }
-      
-      const inventoryResponse = await fetch(`/api/inventory?${inventoryParams}`)
-      if (!inventoryResponse.ok) {
-        throw new Error('Failed to load inventory data')
-      }
-      
-      const inventoryData = await inventoryResponse.json()
-      console.log('API 응답 전체:', inventoryData)
-      
-      // API 응답 구조: { success: true, data: { inventory: [...] } }
-      const currentInventory = inventoryData.data?.inventory || []
-      console.log('추출된 inventory:', currentInventory)
-      
-      if (!Array.isArray(currentInventory)) {
-        console.error('Inventory data is not an array:', currentInventory)
-        return
-      }
-      
-      // 기존 productDailyData의 현재고만 업데이트
-      setProductDailyData(prevData => 
-        prevData.map(productData => {
-          let updatedStock = 0
-          if (selectedLocation === 'all') {
-            const productInventory = currentInventory.filter(item => item.product_id === productData.product.name)
-            updatedStock = productInventory.reduce((sum, item) => sum + item.current_stock, 0)
-          } else {
-            const productInventory = currentInventory.filter(item => 
-              item.product_id === productData.product.name && item.location_id === selectedLocation
-            )
-            updatedStock = productInventory.reduce((sum, item) => sum + item.current_stock, 0)
-          }
-          
-          console.log(`제품 ${productData.product.name} 현재고 업데이트: ${productData.product.currentStock} → ${updatedStock}`)
-          
-          return {
-            ...productData,
-            product: {
-              ...productData.product,
-              currentStock: updatedStock
-            }
-          }
-        })
-      )
-    } catch (error) {
-      console.error('Error refreshing inventory data:', error)
-    }
-  }
-
-  const loadMonthlyData = async () => {
+  const loadMonthlyData = useCallback(async () => {
     try {
       setIsLoading(true)
       
@@ -382,7 +305,27 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [currentDate, selectedLocation, products])
+
+  useEffect(() => {
+    loadMonthlyData()
+  }, [loadMonthlyData])
+
+  // 데이터 로딩 완료 후 현재 날짜로 스크롤
+  useEffect(() => {
+    if (!isLoading && monthDates.length > 0) {
+      // 약간의 지연을 주고 스크롤 (DOM 렌더링 완료 후)
+      setTimeout(scrollToCurrentDate, 100)
+    }
+  }, [isLoading, monthDates, scrollToCurrentDate])
+
+  // viewMode 변경 시에도 스크롤 적용
+  useEffect(() => {
+    if (!isLoading && monthDates.length > 0) {
+      // DOM 업데이트 후 스크롤
+      setTimeout(scrollToCurrentDate, 200)
+    }
+  }, [viewMode, isLoading, monthDates, scrollToCurrentDate])
 
   const navigateMonth = (direction: 'prev' | 'next') => {
     const newDate = new Date(currentDate)
@@ -674,7 +617,6 @@ export default function MonthlyView({ selectedLocation, products, locations, cat
           dateStr={dateStr}
           currentValue={currentValue}
           maxValue={dayData.finalStock || 0}
-          finalStock={dayData.finalStock}
           onChange={handleOutboundQuantityChange}
           onKeyDown={handleKeyDown}
         />

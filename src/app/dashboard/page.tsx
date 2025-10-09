@@ -333,9 +333,8 @@ export default function Dashboard() {
               <MonthlyView
                 selectedLocation={selectedLocation}
                 products={products}
-                locations={locations}
                 categories={categories}
-                inventory={aggregatedInventory}
+                user={user}
               />
             ) : null}
           </div>

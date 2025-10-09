@@ -962,9 +962,7 @@ export default function InventoryTable({
       <MonthlyView
         selectedLocation={selectedLocation}
         products={products}
-        locations={locations}
         categories={categories}
-        inventory={inventory}
         user={user}
       />
     );
