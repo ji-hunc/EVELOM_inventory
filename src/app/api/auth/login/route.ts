@@ -23,6 +23,9 @@ export async function POST(request: NextRequest) {
     }
 
     const { accessToken, refreshToken } = generateTokens(user)
+    console.log('[Login] Generated tokens for user:', user.username)
+    console.log('[Login] Access token length:', accessToken.length)
+    console.log('[Login] Setting cookies with secure =', process.env.NODE_ENV === 'production')
 
     const response = NextResponse.json({
       user,
@@ -45,6 +48,8 @@ export async function POST(request: NextRequest) {
       maxAge: 7 * 24 * 60 * 60, // 7 days
       path: '/'
     })
+
+    console.log('[Login] Cookies set successfully')
 
     return response
   } catch (error) {

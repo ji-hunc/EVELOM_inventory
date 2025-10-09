@@ -15,7 +15,10 @@ export function middleware(request: NextRequest) {
   if (pathname.startsWith('/dashboard') || pathname.startsWith('/api/')) {
     const token = request.cookies.get('access_token')?.value
 
+    console.log(`[Middleware] ${pathname}: token=${token ? 'exists' : 'missing'}`)
+
     if (!token) {
+      console.log(`[Middleware] No token found for ${pathname}`)
       if (pathname.startsWith('/api/')) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
@@ -24,11 +27,14 @@ export function middleware(request: NextRequest) {
 
     const payload = verifyToken(token, 'access')
     if (!payload) {
+      console.log(`[Middleware] Invalid token for ${pathname}`)
       if (pathname.startsWith('/api/')) {
         return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
       }
       return NextResponse.redirect(new URL('/', request.url))
     }
+
+    console.log(`[Middleware] Valid token for ${pathname}, user: ${payload.username}`)
 
     // Add user info to headers for API routes
     if (pathname.startsWith('/api/')) {

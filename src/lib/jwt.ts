@@ -5,6 +5,8 @@ const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-producti
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h'
 const REFRESH_TOKEN_EXPIRES_IN = process.env.REFRESH_TOKEN_EXPIRES_IN || '7d'
 
+console.log('[JWT] Initialized with secret:', JWT_SECRET === 'your-secret-key-change-in-production' ? 'using default' : 'using env variable')
+
 export interface JWTPayload {
   userId: string
   username: string
@@ -36,14 +38,18 @@ export function generateTokens(user: User): { accessToken: string; refreshToken:
 
 export function verifyToken(token: string, tokenType: 'access' | 'refresh' = 'access'): JWTPayload | null {
   try {
+    console.log(`[JWT] Verifying ${tokenType} token, secret length: ${JWT_SECRET.length}`)
     const decoded = jwt.verify(token, JWT_SECRET) as JWTPayload
 
     if (decoded.type !== tokenType) {
+      console.log(`[JWT] Token type mismatch: expected ${tokenType}, got ${decoded.type}`)
       return null
     }
 
+    console.log(`[JWT] Token verified successfully for user: ${decoded.username}`)
     return decoded
   } catch (error) {
+    console.log(`[JWT] Token verification failed:`, error instanceof Error ? error.message : 'Unknown error')
     return null
   }
 }
