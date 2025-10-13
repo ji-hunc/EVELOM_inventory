@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     const { data: user, error } = await supabaseAdmin
       .from('users')
       .select('*')
-      .eq('id', userFromToken.id)
+      .eq('username', userFromToken.username)
       .single()
 
     if (error || !user) {

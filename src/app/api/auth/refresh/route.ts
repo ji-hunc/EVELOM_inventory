@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     const { data: user, error } = await supabaseAdmin
       .from('users')
       .select('*')
-      .eq('id', payload.userId)
+      .eq('username', payload.username)
       .single()
 
     if (error || !user) {
